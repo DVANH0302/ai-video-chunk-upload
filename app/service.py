@@ -1,11 +1,13 @@
 """Business rules and state transitions."""
 
+import hashlib
 import sqlite3
 import uuid
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 
-from app import repository
+from app import repository, storage
 from app.schemas import CreateFileRequest
 
 CHUNK_SIZE = 8 * 1024 * 1024
@@ -22,6 +24,18 @@ class FileTooLarge(Exception):
 
 class RequestIdConflict(Exception):
     """The request_id was already used for a different upload."""
+
+
+class UnknownFile(Exception):
+    """No file has this id."""
+
+
+class InvalidChunk(Exception):
+    """The chunk index, size or checksum is wrong."""
+
+
+class ChunkConflict(Exception):
+    """This chunk cannot be saved over what the server already has."""
 
 
 def check_health(connection: sqlite3.Connection) -> bool:
@@ -94,3 +108,86 @@ def create_file(
         return saved_file, False
 
     return file_record, True
+
+
+def check_chunk(file: sqlite3.Row, index: int, data: bytes, checksum: str) -> None:
+    """Reject a chunk that does not fit this file."""
+    if not 0 <= index < file["total_chunks"]:
+        raise InvalidChunk("chunk index is out of range")
+    # The last chunk holds only the remaining bytes.
+    expected_size = min(file["chunk_size"], file["size_bytes"] - index * file["chunk_size"])
+    if len(data) != expected_size:
+        raise InvalidChunk("chunk has the wrong size")
+    if hashlib.sha256(data).hexdigest() != checksum:
+        raise InvalidChunk("checksum does not match")
+    if index == 0 and data[4:8] != b"ftyp":
+        raise FileTypeNotAllowed()
+
+
+def store_chunk_once(
+    connection: sqlite3.Connection,
+    upload_folder: Path,
+    temp_path: Path,
+    chunk_record: dict,
+) -> None:
+    """Keep the temporary file only if this chunk is not saved yet."""
+    file_id = chunk_record["file_id"]
+    index = chunk_record["chunk_index"]
+
+    # The write lock makes "is it saved?" and "save it" one step; commits on exit.
+    with connection:
+        repository.begin_write(connection)
+        saved_chunk = repository.find_chunk(connection, file_id, index)
+        if saved_chunk is not None:
+            if saved_chunk["checksum"] != chunk_record["checksum"]:
+                raise ChunkConflict("chunk already saved with other data")
+            return
+
+        if repository.find_file_by_id(connection, file_id)["status"] != "pending":
+            raise ChunkConflict("file no longer accepts chunks")
+
+        storage.publish_chunk(temp_path, upload_folder, file_id, index)
+        repository.insert_chunk(connection, chunk_record)
+
+
+def build_chunk_record(
+    clock: Callable[[], datetime], file_id: str, index: int, data: bytes, checksum: str
+) -> dict:
+    """Build the row for a saved chunk."""
+    return {
+        "file_id": file_id,
+        "chunk_index": index,
+        "size_bytes": len(data),
+        "checksum": checksum,
+        "created_at": clock().isoformat(),
+    }
+
+
+def save_chunk(
+    connection: sqlite3.Connection,
+    clock: Callable[[], datetime],
+    upload_folder: Path,
+    file_id: str,
+    index: int,
+    data: bytes,
+    checksum: str,
+) -> None:
+    """Check a chunk and save it once."""
+    # 1. Find the upload.
+    file = repository.find_file_by_id(connection, file_id)
+    if file is None:
+        raise UnknownFile()
+
+    # 2. Check the chunk against the upload.
+    checksum = checksum.lower()
+    check_chunk(file, index, data, checksum)
+
+    # 3. Write to a temporary file first, outside the database lock.
+    temp_path = storage.write_temp_chunk(upload_folder, file_id, index, data)
+
+    # 4. Keep it if the chunk is new, and always remove the leftover.
+    chunk_record = build_chunk_record(clock, file_id, index, data, checksum)
+    try:
+        store_chunk_once(connection, upload_folder, temp_path, chunk_record)
+    finally:
+        temp_path.unlink(missing_ok=True)

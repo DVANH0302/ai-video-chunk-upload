@@ -4,26 +4,6 @@ import sqlite3
 import threading
 import uuid
 
-import pytest
-
-from app.db import get_connection, open_connection
-from app.main import app
-
-
-@pytest.fixture
-def upload_client(client, database_path):
-    """Point the app at the test database, with one connection per request."""
-
-    def connect_to_test_database():
-        connection = open_connection(database_path)
-        try:
-            yield connection
-        finally:
-            connection.close()
-
-    app.dependency_overrides[get_connection] = connect_to_test_database
-    return client
-
 
 def read_file_rows(database_path):
     """Return every saved file as (id, size_bytes)."""

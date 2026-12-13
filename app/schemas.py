@@ -20,3 +20,10 @@ class CreateFileResponse(BaseModel):
     chunk_size: int
     total_chunks: int
     status: str
+
+
+class UploadChunkResponse(BaseModel):
+    """Confirms which chunk is saved."""
+
+    index: int
+    checksum: str

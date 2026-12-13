@@ -29,3 +29,33 @@ def find_file_by_request_id(
     return connection.execute(
         "SELECT * FROM files WHERE request_id = ?", (request_id,)
     ).fetchone()
+
+
+def find_file_by_id(connection: sqlite3.Connection, file_id: str) -> sqlite3.Row | None:
+    """Return one file, if it exists."""
+    return connection.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
+
+
+def begin_write(connection: sqlite3.Connection) -> None:
+    """Start a transaction that takes the write lock immediately."""
+    connection.execute("BEGIN IMMEDIATE")
+
+
+def find_chunk(
+    connection: sqlite3.Connection, file_id: str, index: int
+) -> sqlite3.Row | None:
+    """Return one saved chunk, if it exists."""
+    return connection.execute(
+        "SELECT * FROM chunks WHERE file_id = ? AND chunk_index = ?", (file_id, index)
+    ).fetchone()
+
+
+def insert_chunk(connection: sqlite3.Connection, chunk_record: dict) -> None:
+    """Add a chunk row; the caller commits."""
+    connection.execute(
+        """
+        INSERT INTO chunks (file_id, chunk_index, size_bytes, checksum, created_at)
+        VALUES (:file_id, :chunk_index, :size_bytes, :checksum, :created_at)
+        """,
+        chunk_record,
+    )

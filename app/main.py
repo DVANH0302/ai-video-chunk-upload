@@ -4,12 +4,14 @@ import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response
 
 from app import service
 from app.db import get_connection, init_schema
-from app.schemas import CreateFileRequest, CreateFileResponse
+from app.schemas import CreateFileRequest, CreateFileResponse, UploadChunkResponse
+from app.storage import get_upload_folder
 
 
 @asynccontextmanager
@@ -69,3 +71,30 @@ def create_file(
         total_chunks=saved_file["total_chunks"],
         status=saved_file["status"],
     )
+
+
+@app.put("/files/{file_id}/chunks/{index}")
+def upload_chunk(
+    file_id: str,
+    index: int,
+    data: bytes = Body(media_type="application/octet-stream"),
+    x_checksum_sha256: str = Header(),
+    connection: sqlite3.Connection = Depends(get_connection),
+    clock: Callable[[], datetime] = Depends(get_clock),
+    upload_folder: Path = Depends(get_upload_folder),
+) -> UploadChunkResponse:
+    """Save one chunk; sending the same bytes again also gives 200."""
+    try:
+        service.save_chunk(
+            connection, clock, upload_folder, file_id, index, data, x_checksum_sha256
+        )
+    except service.UnknownFile:
+        raise HTTPException(404, "unknown file")
+    except service.InvalidChunk as error:
+        raise HTTPException(422, str(error))
+    except service.FileTypeNotAllowed:
+        raise HTTPException(415, "chunk 0 is not an mp4")
+    except service.ChunkConflict as error:
+        raise HTTPException(409, str(error))
+
+    return UploadChunkResponse(index=index, checksum=x_checksum_sha256.lower())
