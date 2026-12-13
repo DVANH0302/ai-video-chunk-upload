@@ -33,7 +33,7 @@ tests/
 
 ## Process
 - Work on one task at a time.
-- Before writing code, list your plan in 3-5 bullets and wait for my approval.
+- Before writing code, give your plan (format below) and wait for my approval.
 - Run the tests before saying a task is done. Never claim "done" without showing the result.
 - Do not commit. After the tests pass and you have reported, stop. I review the diff and tell you when to commit.
 
@@ -49,37 +49,34 @@ tests/
 - Comment any non-obvious setup, such as threads, slow bodies or patched values.
 
 ## Explanations
-- Plans and Reports always use the full formats below, exactly, whatever the size of the task.
+- Plans and Reports always use the formats below, exactly, whatever the size of the task.
 - Everything else (answers, questions, status updates): keep it short. No long essays unless I ask.
 
 ## Response format
 Questions (before a task):
 - A numbered list, at most 5. For each: the question, then 2-3 options with a one-line trade-off, and mark your recommendation with (recommended). Nothing else.
 
-Plan (before writing code), in this order:
-1. Title: `## Plan: <task> (<AC rows>)`
-2. **Current** (only when the change alters existing behaviour): one or two lines on how the code works now, then a call-flow diagram.
-3. **After this change:** a call-flow diagram in a code block, showing:
-   - the real function names as `file.function()`, from the route down to the repository
-   - every branch (success, retry, error) with the exception raised and the HTTP status
-   - `NEW` next to each new function or exception
-4. **Changes:** 3-5 bullets, each: what changes, in which file. Name unchanged files only if I might expect a change.
-5. **Tests I will run:** the command and the AC rows, then a table: test name, setup, expected result.
-6. End with "Do you approve this plan?"
+Plan (before writing code):
+- Title: `## Plan: <task> (<AC rows>)`
+- **Context:** 2-3 sentences before the bullets: how the code behaves now, why this task is needed, and which SPEC.md section or AC it comes from.
+- Then exactly 3 bullets:
+  - **Build:** what changes in behaviour, and in which files.
+  - **Risk:** the riskiest decision and who chose it (me or you). Always say here if anything is deleted or cannot be recovered, and list your assumptions.
+  - **Proof:** the tests that will show it works, marking the ones you added.
+- Then one line: the expected size of the diff, and "Approve?"
 
-Explain the main flow before any detail. Use plain English, diagrams and tables, not dense paragraphs.
+Diff:
+- Under about 100 lines of non-test code per slice. If a task is bigger, propose the slices first.
 
 Report (after a task), in this order:
 - Title: `## Done: <task> (<AC rows>)`
-- **Result:** pass or fail, the pass/fail counts, the command run, and how many tests are new.
-1. **What changed in behaviour:** a table: case, before, now. For a new feature, leave out "before".
-2. **How it works now:** a call-flow diagram, in the same style as the Plan diagram.
-3. **Changes:** a table: file, function (mark `NEW`), what it does, why.
-4. **Tests added:** a table: test name, setup, expected, what it proves. For race tests, also say that it failed against the broken version, and how it was broken.
-5. **Check these when you review:** a table of the 2 riskiest places (clickable file:line), what each does, what could go wrong.
-6. **Status:** a list: Assumptions, Skipped / unsure, Not tested, Commit, Next. Write "none" where empty. Then wait.
+- **Tests:** pass/fail counts and the command run. Name the tests you added. For race tests, say that they failed against the broken version, and how it was broken.
+- **Main flow:** a diagram in a code block, before any walk-through. Show the success path and each failure branch, with the file's status in `[ ]`. Label each branch (A, B) so it matches the steps below.
+- **Follow the request (read in this order):** one walk-through for each flow that leaves a different state behind, at most 2; each at most 5 numbered steps, with a clickable file:line and one short sentence. If there are more than 2 such flows, propose a split in the plan. With 2 flows, a table with one column per flow is fine.
+- **2 riskiest lines:** a table: clickable file:line, why.
+- **Your turn:** one question about what the code does in a failure or retry case. Do not answer it until I have.
 
-Use short table cells and plain English. Explain details in the tables, not in extra paragraphs.
+Use plain English. No other sections.
 
 ## Code
 - Keep it simple. No abstractions, config or features I did not ask for.
