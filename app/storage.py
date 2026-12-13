@@ -85,6 +85,11 @@ def merge_chunks(upload_folder: Path, file_id: str, chunks: list, expected_size:
         part_path.unlink(missing_ok=True)
 
 
+def delete_video(upload_folder: Path, file_id: str) -> None:
+    """Remove the merged video of a file that must not be used."""
+    video_path(upload_folder, file_id).unlink(missing_ok=True)
+
+
 def delete_chunks(upload_folder: Path, file_id: str, chunks: list) -> None:
     """Remove the chunk files once the video exists."""
     for chunk in chunks:

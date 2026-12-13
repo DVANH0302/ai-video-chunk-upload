@@ -324,6 +324,21 @@ def merge_upload(
     return True
 
 
+def mark_unsafe(
+    connection: sqlite3.Connection,
+    clock: Callable[[], datetime],
+    upload_folder: Path,
+    file_id: str,
+) -> None:
+    """Block the file for good and remove the video."""
+    # Status first: if the server stops here, the file is already unusable.
+    with connection:
+        repository.change_status(
+            connection, file_id, "scanning", "unsafe", clock().isoformat()
+        )
+    storage.delete_video(upload_folder, file_id)
+
+
 def scan_upload(
     connection: sqlite3.Connection,
     clock: Callable[[], datetime],
@@ -331,12 +346,18 @@ def scan_upload(
     scanner: Scanner,
     file_id: str,
 ) -> None:
-    """Mark the upload ready only if the scanner says it is clean."""
-    # 1. Scan the merged video.
-    result = scanner.scan(storage.video_path(upload_folder, file_id))
+    """Mark the upload ready if the scanner says it is clean, otherwise unsafe."""
+    # 1. Scan the merged video; a crashing scanner never passes a file.
+    try:
+        result = scanner.scan(storage.video_path(upload_folder, file_id))
+    except Exception:
+        logger.exception("scan of file %s failed", file_id)
+        mark_unsafe(connection, clock, upload_folder, file_id)
+        return
 
-    # 2. Any other result leaves the file unusable; T7 marks it unsafe.
+    # 2. Anything but clean is unsafe.
     if result != CLEAN:
+        mark_unsafe(connection, clock, upload_folder, file_id)
         return
 
     # 3. Make the file ready.
