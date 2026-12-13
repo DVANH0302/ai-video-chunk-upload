@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app import repository, storage
 from app.db import open_connection
+from app.scanner import CLEAN, Scanner
 from app.schemas import CreateFileRequest
 
 CHUNK_SIZE = 8 * 1024 * 1024
@@ -256,28 +257,62 @@ def start_processing(
         return repository.find_file_by_id(connection, file_id)["status"], False
 
 
+def merge_upload(
+    connection: sqlite3.Connection,
+    clock: Callable[[], datetime],
+    upload_folder: Path,
+    file_id: str,
+) -> None:
+    """Join the chunks into the video and move the upload to scanning."""
+    # 1. Merge the chunks into the video.
+    file = repository.find_file_by_id(connection, file_id)
+    chunks = repository.list_chunks(connection, file_id)
+    storage.merge_chunks(upload_folder, file_id, chunks, file["size_bytes"])
+
+    # 2. Move the upload on to scanning.
+    with connection:
+        repository.change_status(
+            connection, file_id, "merging", "scanning", clock().isoformat()
+        )
+
+    # 3. Delete the chunk files; their rows stay.
+    storage.delete_chunks(upload_folder, file_id, chunks)
+
+
+def scan_upload(
+    connection: sqlite3.Connection,
+    clock: Callable[[], datetime],
+    upload_folder: Path,
+    scanner: Scanner,
+    file_id: str,
+) -> None:
+    """Mark the upload ready only if the scanner says it is clean."""
+    # 1. Scan the merged video.
+    result = scanner.scan(storage.video_path(upload_folder, file_id))
+
+    # 2. Any other result leaves the file unusable; T7 marks it unsafe.
+    if result != CLEAN:
+        return
+
+    # 3. Make the file ready.
+    with connection:
+        repository.change_status(
+            connection, file_id, "scanning", "ready", clock().isoformat()
+        )
+
+
 def process_file(
     file_id: str,
     database_path: Path,
     upload_folder: Path,
     clock: Callable[[], datetime],
+    scanner: Scanner,
 ) -> None:
-    """Merge one upload after complete; the scan is added in T5b."""
+    """Merge and scan one upload after complete."""
     # This runs after the response, so it needs its own connection.
     connection = open_connection(database_path)
     try:
-        # 1. Merge the chunks into the video.
-        file = repository.find_file_by_id(connection, file_id)
-        chunks = repository.list_chunks(connection, file_id)
-        storage.merge_chunks(upload_folder, file_id, chunks, file["size_bytes"])
-
-        # 2. Move the upload on to scanning.
-        with connection:
-            repository.change_status(
-                connection, file_id, "merging", "scanning", clock().isoformat()
-            )
-
-        # 3. Delete the chunk files; their rows stay.
-        storage.delete_chunks(upload_folder, file_id, chunks)
+        merge_upload(connection, clock, upload_folder, file_id)
+        scan_upload(connection, clock, upload_folder, scanner, file_id)
     finally:
         connection.close()

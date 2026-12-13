@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from app import service
 from app.db import get_connection, get_database_path, init_schema
+from app.scanner import Scanner, get_scanner
 from app.schemas import (
     CompleteUploadResponse,
     CreateFileRequest,
@@ -138,6 +139,7 @@ def complete_upload(
     clock: Callable[[], datetime] = Depends(get_clock),
     database_path: Path = Depends(get_database_path),
     upload_folder: Path = Depends(get_upload_folder),
+    scanner: Scanner = Depends(get_scanner),
 ) -> CompleteUploadResponse:
     """Start the merge once: 202 when this call starts it, 200 if already started."""
     try:
@@ -151,7 +153,7 @@ def complete_upload(
 
     if started:
         background_tasks.add_task(
-            service.process_file, file_id, database_path, upload_folder, clock
+            service.process_file, file_id, database_path, upload_folder, clock, scanner
         )
     else:
         response.status_code = 200

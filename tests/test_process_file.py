@@ -37,6 +37,6 @@ def test_complete_merges_chunks_into_original_bytes(upload_client, upload_folder
     response = upload_client.post(f"/files/{file_id}/complete")
 
     assert response.status_code == 202
-    assert upload_client.get(f"/files/{file_id}").json()["status"] == "scanning"
+    assert upload_client.get(f"/files/{file_id}").json()["status"] == "ready"
     assert (upload_folder / file_id / "video.mp4").read_bytes() == video
     assert [path.name for path in (upload_folder / file_id).iterdir()] == ["video.mp4"]
