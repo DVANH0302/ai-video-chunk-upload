@@ -59,3 +59,11 @@ def insert_chunk(connection: sqlite3.Connection, chunk_record: dict) -> None:
         """,
         chunk_record,
     )
+
+
+def list_chunk_indexes(connection: sqlite3.Connection, file_id: str) -> list[int]:
+    """Return the saved chunk numbers of one file, lowest first."""
+    rows = connection.execute(
+        "SELECT chunk_index FROM chunks WHERE file_id = ? ORDER BY chunk_index", (file_id,)
+    ).fetchall()
+    return [row["chunk_index"] for row in rows]

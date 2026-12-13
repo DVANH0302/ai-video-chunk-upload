@@ -214,7 +214,7 @@ Do the tasks in order. (assumed) Disk code goes in `app/storage.py` and the scan
 - [x] **T1. Setup:** project dependencies, `db.py` with the schema, injected clock and DB connection, `GET /health`, app starts. No AC.
 - [x] **T2. Create upload:** `POST /files` with its validation and `request_id` replay. AC6, AC7.
 - [x] **T3a. Upload a chunk:** `PUT /files/{id}/chunks/{index}` with its validation. AC4, AC5.
-- [ ] **T3b. Read status:** `GET /files/{id}`. No AC of its own.
+- [x] **T3b. Read status:** `GET /files/{id}`. No AC of its own.
 - [ ] **T4. Complete:** missing-chunk check, `pending -> merging`, start the background job once. AC3.
 - [ ] **T5. Merge and scan, success path:** merge into `.part`, check chunks and size, rename, delete chunk files, mock scanner, `ready`. AC1, AC2.
 - [ ] **T6. Merge failures:** back to `pending`, delete `.part`, drop a damaged chunk's row. AC8, AC9.

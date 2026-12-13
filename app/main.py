@@ -10,7 +10,12 @@ from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response
 
 from app import service
 from app.db import get_connection, init_schema
-from app.schemas import CreateFileRequest, CreateFileResponse, UploadChunkResponse
+from app.schemas import (
+    CreateFileRequest,
+    CreateFileResponse,
+    FileStatusResponse,
+    UploadChunkResponse,
+)
 from app.storage import get_upload_folder
 
 
@@ -98,3 +103,25 @@ def upload_chunk(
         raise HTTPException(409, str(error))
 
     return UploadChunkResponse(index=index, checksum=x_checksum_sha256.lower())
+
+
+@app.get("/files/{file_id}")
+def get_file(
+    file_id: str,
+    connection: sqlite3.Connection = Depends(get_connection),
+) -> FileStatusResponse:
+    """Show the status of an upload and which chunks are saved."""
+    try:
+        file, uploaded_chunks = service.get_file_status(connection, file_id)
+    except service.UnknownFile:
+        raise HTTPException(404, "unknown file")
+
+    return FileStatusResponse(
+        id=file["id"],
+        file_name=file["file_name"],
+        size=file["size_bytes"],
+        status=file["status"],
+        chunk_size=file["chunk_size"],
+        total_chunks=file["total_chunks"],
+        uploaded_chunks=uploaded_chunks,
+    )

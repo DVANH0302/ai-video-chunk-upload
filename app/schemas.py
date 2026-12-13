@@ -27,3 +27,15 @@ class UploadChunkResponse(BaseModel):
 
     index: int
     checksum: str
+
+
+class FileStatusResponse(BaseModel):
+    """Progress of one upload, without any file bytes."""
+
+    id: str
+    file_name: str
+    size: int
+    status: str
+    chunk_size: int
+    total_chunks: int
+    uploaded_chunks: list[int]

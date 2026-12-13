@@ -191,3 +191,13 @@ def save_chunk(
         store_chunk_once(connection, upload_folder, temp_path, chunk_record)
     finally:
         temp_path.unlink(missing_ok=True)
+
+
+def get_file_status(
+    connection: sqlite3.Connection, file_id: str
+) -> tuple[sqlite3.Row, list[int]]:
+    """Return one upload and the chunks the server already has."""
+    file = repository.find_file_by_id(connection, file_id)
+    if file is None:
+        raise UnknownFile()
+    return file, repository.list_chunk_indexes(connection, file_id)
