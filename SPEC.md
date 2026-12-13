@@ -220,7 +220,7 @@ Do the tasks in order. (assumed) Disk code goes in `app/storage.py` and the scan
 - [x] **T5b. Scan, success path:** mock scanner, `ready`. AC1, AC2.
 - [x] **T6. Merge failures:** back to `pending`, delete `.part`, drop a damaged chunk's row. AC8, AC9.
 - [x] **T7. Scanner failures:** infected or error sets `unsafe`, delete the video. AC10, AC11.
-- [ ] **T8. Final check:** all tests pass, race tests pass 10 runs in a row, happy path by hand through `/docs`.
+- [x] **T8. Final check:** all tests pass, race tests pass 10 runs in a row, happy path by hand through `/docs`.
 
 ## 8. Definition of done
 - All tests pass with one command, and every AC row has a passing test.
@@ -233,3 +233,14 @@ Do the tasks in order. (assumed) Disk code goes in `app/storage.py` and the scan
 <!-- AI: These override earlier sections. -->
 ### Follow-ups
 ### Known gaps
+Main problems first.
+
+| # | Gap | Effect | Possible fix |
+|---|---|---|---|
+| 1 | Merge and scan run as an in-memory `BackgroundTasks` job | If the server stops, or the job fails outside the merge and scan, the file stays `merging` or `scanning` for good | A timeout (lease) on the status, or a job queue |
+| 2 | The scanner is a mock | Every file passes, so nothing is really scanned | Plug a real scanner into the `Scanner` interface |
+| 3 | A scanner error sets `unsafe` | A short scanner outage blocks good files; the user must upload again | A `scan_failed` status that can be rescanned |
+| 4 | Abandoned uploads are never cleaned up, and free disk space is not checked | Chunk files fill the disk; a merge needs about twice the file size | A cleanup job and a space check on `POST /files` |
+| 5 | The whole chunk body is read into memory before its size is checked | A very large request can use up the server's memory | Limit the body size while reading it |
+| 6 | `GET /health` only runs `SELECT 1` | It can report `ok` with a damaged or deleted database; if the database cannot be opened it returns 500, not 503 | Query a real table and handle the open error |
+| 7 | Not tested: a 10GB file, a server stop during merge or scan, the 413 and 415 errors | Problems there would not be noticed | Add tests and one large manual run |
