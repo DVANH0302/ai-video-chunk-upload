@@ -6,11 +6,13 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, HTTPException, Response
+from fastapi.responses import JSONResponse
 
 from app import service
 from app.db import get_connection, init_schema
 from app.schemas import (
+    CompleteUploadResponse,
     CreateFileRequest,
     CreateFileResponse,
     FileStatusResponse,
@@ -125,3 +127,28 @@ def get_file(
         total_chunks=file["total_chunks"],
         uploaded_chunks=uploaded_chunks,
     )
+
+
+@app.post("/files/{file_id}/complete", status_code=202)
+def complete_upload(
+    file_id: str,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    connection: sqlite3.Connection = Depends(get_connection),
+    clock: Callable[[], datetime] = Depends(get_clock),
+) -> CompleteUploadResponse:
+    """Start the merge once: 202 when this call starts it, 200 if already started."""
+    try:
+        status, started = service.start_processing(connection, clock, file_id)
+    except service.UnknownFile:
+        raise HTTPException(404, "unknown file")
+    except service.FileUnsafe:
+        raise HTTPException(409, "file is unsafe")
+    except service.MissingChunks as error:
+        return JSONResponse({"missing_chunks": error.missing_chunks}, status_code=409)
+
+    if started:
+        background_tasks.add_task(service.process_file, file_id)
+    else:
+        response.status_code = 200
+    return CompleteUploadResponse(id=file_id, status=status)

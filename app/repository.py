@@ -67,3 +67,14 @@ def list_chunk_indexes(connection: sqlite3.Connection, file_id: str) -> list[int
         "SELECT chunk_index FROM chunks WHERE file_id = ? ORDER BY chunk_index", (file_id,)
     ).fetchall()
     return [row["chunk_index"] for row in rows]
+
+
+def change_status(
+    connection: sqlite3.Connection, file_id: str, old_status: str, new_status: str, now: str
+) -> bool:
+    """Change the status only if it is still old_status; the caller commits."""
+    cursor = connection.execute(
+        "UPDATE files SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
+        (new_status, now, file_id, old_status),
+    )
+    return cursor.rowcount == 1

@@ -38,6 +38,19 @@ class ChunkConflict(Exception):
     """This chunk cannot be saved over what the server already has."""
 
 
+class FileUnsafe(Exception):
+    """The scanner did not pass this file."""
+
+
+class MissingChunks(Exception):
+    """Some chunks have not been saved yet."""
+
+    def __init__(self, missing_chunks: list[int]):
+        """Keep the missing chunk numbers for the response."""
+        super().__init__(missing_chunks)
+        self.missing_chunks = missing_chunks
+
+
 def check_health(connection: sqlite3.Connection) -> bool:
     """Say whether the database answers."""
     try:
@@ -201,3 +214,46 @@ def get_file_status(
     if file is None:
         raise UnknownFile()
     return file, repository.list_chunk_indexes(connection, file_id)
+
+
+def check_all_chunks_saved(connection: sqlite3.Connection, file: sqlite3.Row) -> None:
+    """Raise MissingChunks if any chunk of this file has no row."""
+    saved_chunks = set(repository.list_chunk_indexes(connection, file["id"]))
+    missing_chunks = [i for i in range(file["total_chunks"]) if i not in saved_chunks]
+    if missing_chunks:
+        raise MissingChunks(missing_chunks)
+
+
+def start_processing(
+    connection: sqlite3.Connection, clock: Callable[[], datetime], file_id: str
+) -> tuple[str, bool]:
+    """Move a complete upload to merging; the flag is True only for the call that did it."""
+    # The write lock keeps the checks and the status change together; commits on exit.
+    with connection:
+        repository.begin_write(connection)
+
+        # 1. Find the upload.
+        file = repository.find_file_by_id(connection, file_id)
+        if file is None:
+            raise UnknownFile()
+
+        # 2. Refuse a file the scanner did not pass.
+        if file["status"] == "unsafe":
+            raise FileUnsafe()
+
+        # 3. Already started or finished: just report it.
+        if file["status"] != "pending":
+            return file["status"], False
+
+        # 4. Every chunk must be saved.
+        check_all_chunks_saved(connection, file)
+
+        # 5. Only the call that changes pending to merging starts the work.
+        now = clock().isoformat()
+        if repository.change_status(connection, file_id, "pending", "merging", now):
+            return "merging", True
+        return repository.find_file_by_id(connection, file_id)["status"], False
+
+
+def process_file(file_id: str) -> None:
+    """Merge and scan one upload; empty until T5."""

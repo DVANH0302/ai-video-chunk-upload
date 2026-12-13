@@ -39,3 +39,10 @@ class FileStatusResponse(BaseModel):
     chunk_size: int
     total_chunks: int
     uploaded_chunks: list[int]
+
+
+class CompleteUploadResponse(BaseModel):
+    """Where the upload is after a complete call."""
+
+    id: str
+    status: str
