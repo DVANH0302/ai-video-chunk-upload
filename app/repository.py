@@ -85,3 +85,10 @@ def list_chunks(connection: sqlite3.Connection, file_id: str) -> list[sqlite3.Ro
     return connection.execute(
         "SELECT * FROM chunks WHERE file_id = ? ORDER BY chunk_index", (file_id,)
     ).fetchall()
+
+
+def delete_chunk(connection: sqlite3.Connection, file_id: str, index: int) -> None:
+    """Forget one chunk, so it has to be uploaded again; the caller commits."""
+    connection.execute(
+        "DELETE FROM chunks WHERE file_id = ? AND chunk_index = ?", (file_id, index)
+    )

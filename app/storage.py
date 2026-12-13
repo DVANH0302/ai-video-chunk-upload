@@ -66,19 +66,23 @@ def merge_chunks(upload_folder: Path, file_id: str, chunks: list, expected_size:
     final_path = video_path(upload_folder, file_id)
     part_path = final_path.with_name(f"{final_path.name}.part")
 
-    # Only one chunk is in memory at a time.
-    merged_size = 0
-    with part_path.open("wb") as part_file:
-        for chunk in chunks:
-            data = read_checked_chunk(
-                upload_folder, file_id, chunk["chunk_index"], chunk["checksum"]
-            )
-            part_file.write(data)
-            merged_size += len(data)
+    # The finally block removes a half-written part; after the rename there is none.
+    try:
+        # Only one chunk is in memory at a time.
+        merged_size = 0
+        with part_path.open("wb") as part_file:
+            for chunk in chunks:
+                data = read_checked_chunk(
+                    upload_folder, file_id, chunk["chunk_index"], chunk["checksum"]
+                )
+                part_file.write(data)
+                merged_size += len(data)
 
-    if merged_size != expected_size:
-        raise WrongMergedSize()
-    os.replace(part_path, final_path)
+        if merged_size != expected_size:
+            raise WrongMergedSize()
+        os.replace(part_path, final_path)
+    finally:
+        part_path.unlink(missing_ok=True)
 
 
 def delete_chunks(upload_folder: Path, file_id: str, chunks: list) -> None:

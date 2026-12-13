@@ -1,6 +1,7 @@
 """Business rules and state transitions."""
 
 import hashlib
+import logging
 import sqlite3
 import uuid
 from collections.abc import Callable
@@ -14,6 +15,8 @@ from app.schemas import CreateFileRequest
 
 CHUNK_SIZE = 8 * 1024 * 1024
 MAX_FILE_SIZE = 10 * 1024**3
+
+logger = logging.getLogger(__name__)
 
 
 class FileTypeNotAllowed(Exception):
@@ -257,17 +260,58 @@ def start_processing(
         return repository.find_file_by_id(connection, file_id)["status"], False
 
 
+def return_to_pending(
+    connection: sqlite3.Connection,
+    clock: Callable[[], datetime],
+    file_id: str,
+    damaged_index: int | None,
+) -> None:
+    """Undo a failed merge; a damaged chunk is forgotten in the same transaction."""
+    # One transaction, so nobody sees pending while the bad row still exists.
+    with connection:
+        repository.begin_write(connection)
+        repository.change_status(
+            connection, file_id, "merging", "pending", clock().isoformat()
+        )
+        if damaged_index is not None:
+            repository.delete_chunk(connection, file_id, damaged_index)
+
+
+def try_merge_chunks(
+    connection: sqlite3.Connection,
+    clock: Callable[[], datetime],
+    upload_folder: Path,
+    file: sqlite3.Row,
+    chunks: list[sqlite3.Row],
+) -> bool:
+    """Build the video; on any failure put the upload back to pending."""
+    file_id = file["id"]
+    try:
+        storage.merge_chunks(upload_folder, file_id, chunks, file["size_bytes"])
+    except storage.DamagedChunk as error:
+        logger.warning("chunk %s of file %s is damaged", error.index, file_id)
+        return_to_pending(connection, clock, file_id, error.index)
+        return False
+    except Exception:
+        # For example a full disk: the chunks are fine, so keep their rows.
+        logger.exception("merge of file %s failed", file_id)
+        return_to_pending(connection, clock, file_id, None)
+        return False
+    return True
+
+
 def merge_upload(
     connection: sqlite3.Connection,
     clock: Callable[[], datetime],
     upload_folder: Path,
     file_id: str,
-) -> None:
-    """Join the chunks into the video and move the upload to scanning."""
+) -> bool:
+    """Join the chunks and move the upload to scanning; False if the merge failed."""
     # 1. Merge the chunks into the video.
     file = repository.find_file_by_id(connection, file_id)
     chunks = repository.list_chunks(connection, file_id)
-    storage.merge_chunks(upload_folder, file_id, chunks, file["size_bytes"])
+    if not try_merge_chunks(connection, clock, upload_folder, file, chunks):
+        return False
 
     # 2. Move the upload on to scanning.
     with connection:
@@ -277,6 +321,7 @@ def merge_upload(
 
     # 3. Delete the chunk files; their rows stay.
     storage.delete_chunks(upload_folder, file_id, chunks)
+    return True
 
 
 def scan_upload(
@@ -312,7 +357,7 @@ def process_file(
     # This runs after the response, so it needs its own connection.
     connection = open_connection(database_path)
     try:
-        merge_upload(connection, clock, upload_folder, file_id)
-        scan_upload(connection, clock, upload_folder, scanner, file_id)
+        if merge_upload(connection, clock, upload_folder, file_id):
+            scan_upload(connection, clock, upload_folder, scanner, file_id)
     finally:
         connection.close()
