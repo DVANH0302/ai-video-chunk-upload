@@ -1,0 +1,22 @@
+"""Pydantic request and response models."""
+
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class CreateFileRequest(BaseModel):
+    """Body of POST /files."""
+
+    request_id: UUID
+    file_name: str = Field(min_length=1, max_length=255)
+    size: int = Field(ge=1)
+
+
+class CreateFileResponse(BaseModel):
+    """What the client needs to start sending chunks."""
+
+    id: str
+    chunk_size: int
+    total_chunks: int
+    status: str
