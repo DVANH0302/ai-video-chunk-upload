@@ -15,7 +15,7 @@ CHUNK_SIZE = 8 * 1024 * 1024
 def processed_files(monkeypatch):
     """Replace the background job with a list of the file ids it was started for."""
     calls = []
-    monkeypatch.setattr(service, "process_file", calls.append)
+    monkeypatch.setattr(service, "process_file", lambda file_id, *others: calls.append(file_id))
     return calls
 
 

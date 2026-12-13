@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, HTTPExcepti
 from fastapi.responses import JSONResponse
 
 from app import service
-from app.db import get_connection, init_schema
+from app.db import get_connection, get_database_path, init_schema
 from app.schemas import (
     CompleteUploadResponse,
     CreateFileRequest,
@@ -136,6 +136,8 @@ def complete_upload(
     background_tasks: BackgroundTasks,
     connection: sqlite3.Connection = Depends(get_connection),
     clock: Callable[[], datetime] = Depends(get_clock),
+    database_path: Path = Depends(get_database_path),
+    upload_folder: Path = Depends(get_upload_folder),
 ) -> CompleteUploadResponse:
     """Start the merge once: 202 when this call starts it, 200 if already started."""
     try:
@@ -148,7 +150,9 @@ def complete_upload(
         return JSONResponse({"missing_chunks": error.missing_chunks}, status_code=409)
 
     if started:
-        background_tasks.add_task(service.process_file, file_id)
+        background_tasks.add_task(
+            service.process_file, file_id, database_path, upload_folder, clock
+        )
     else:
         response.status_code = 200
     return CompleteUploadResponse(id=file_id, status=status)

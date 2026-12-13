@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app import repository, storage
+from app.db import open_connection
 from app.schemas import CreateFileRequest
 
 CHUNK_SIZE = 8 * 1024 * 1024
@@ -255,5 +256,28 @@ def start_processing(
         return repository.find_file_by_id(connection, file_id)["status"], False
 
 
-def process_file(file_id: str) -> None:
-    """Merge and scan one upload; empty until T5."""
+def process_file(
+    file_id: str,
+    database_path: Path,
+    upload_folder: Path,
+    clock: Callable[[], datetime],
+) -> None:
+    """Merge one upload after complete; the scan is added in T5b."""
+    # This runs after the response, so it needs its own connection.
+    connection = open_connection(database_path)
+    try:
+        # 1. Merge the chunks into the video.
+        file = repository.find_file_by_id(connection, file_id)
+        chunks = repository.list_chunks(connection, file_id)
+        storage.merge_chunks(upload_folder, file_id, chunks, file["size_bytes"])
+
+        # 2. Move the upload on to scanning.
+        with connection:
+            repository.change_status(
+                connection, file_id, "merging", "scanning", clock().isoformat()
+            )
+
+        # 3. Delete the chunk files; their rows stay.
+        storage.delete_chunks(upload_folder, file_id, chunks)
+    finally:
+        connection.close()

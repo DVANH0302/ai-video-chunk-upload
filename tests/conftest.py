@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import get_connection, init_schema, open_connection
+from app.db import get_connection, get_database_path, init_schema, open_connection
 from app.main import app
 from app.storage import get_upload_folder
 
@@ -42,4 +42,5 @@ def upload_client(client, database_path, upload_folder):
 
     app.dependency_overrides[get_connection] = connect_to_test_database
     app.dependency_overrides[get_upload_folder] = lambda: upload_folder
+    app.dependency_overrides[get_database_path] = lambda: database_path
     return client

@@ -78,3 +78,10 @@ def change_status(
         (new_status, now, file_id, old_status),
     )
     return cursor.rowcount == 1
+
+
+def list_chunks(connection: sqlite3.Connection, file_id: str) -> list[sqlite3.Row]:
+    """Return the chunk rows of one file in merge order."""
+    return connection.execute(
+        "SELECT * FROM chunks WHERE file_id = ? ORDER BY chunk_index", (file_id,)
+    ).fetchall()

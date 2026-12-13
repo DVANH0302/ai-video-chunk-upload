@@ -41,6 +41,11 @@ def open_connection(database_path: Path) -> sqlite3.Connection:
     return connection
 
 
+def get_database_path() -> Path:
+    """Provide the database path for background jobs, so tests can replace it."""
+    return DATABASE_PATH
+
+
 def get_connection() -> Iterator[sqlite3.Connection]:
     """Give one request its own connection and close it afterwards."""
     connection = open_connection(DATABASE_PATH)
